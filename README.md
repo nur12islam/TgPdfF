@@ -1,76 +1,144 @@
 # WhatsApp → Telegram PDF Forwarder
 
-Links to your WhatsApp account from the terminal (QR code, like WhatsApp Web),
-finds PDF documents in your chats, and forwards each one to a Telegram group
-through a bot.
+This Node.js tool links to a WhatsApp account using a terminal QR code, watches
+chats for PDF documents, and forwards them to one Telegram group or forum topic
+using a Telegram bot.
+
+> **Important disclaimer:** This is an unofficial project and is not affiliated
+> with, endorsed by, or sponsored by WhatsApp, Meta, or Telegram. Baileys uses an
+> unofficial WhatsApp protocol, and automation may result in account
+> restrictions. Use it only with your own account and with the consent of chat
+> participants. You are responsible for complying with local privacy laws and
+> the platforms' terms of service.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[WhatsApp linked device] -->|History sync and new messages| B[PDF detection]
+    B --> C[Sequential processing queue]
+    C --> D[Caption with source, sender, date, and filename]
+    D -->|Telegram Bot API sendDocument| E[Telegram group or forum topic]
+    C --> F[sent_pdfs.json duplicate log]
+```
+
+The tool requests the history WhatsApp offers to a newly linked device, then
+processes new messages while it is running. It recognizes PDFs by
+`application/pdf` MIME type or a `.pdf` filename extension. A local
+`sent_pdfs.json` file prevents successfully forwarded and too-large documents
+from being processed again.
+
+## Prerequisites
+
+- Node.js 18 or later and npm.
+- A phone/account you are authorized to link to WhatsApp.
+- A Telegram bot and a destination group where the bot can send documents.
+- A terminal that can display a QR code.
 
 ## Setup
 
-```bash
-npm install
-cp .env.example .env
+1. **Create a Telegram bot.** In Telegram, message
+   [@BotFather](https://t.me/BotFather), send `/newbot`, and follow the prompts.
+   Keep the token private.
+2. **Add the bot to your Telegram group.** Give it permission to send messages
+   and documents. For a forum topic, create the topic and note its topic ID.
+3. **Find the group chat ID.** Send a message in the group after adding the
+   bot. Open `https://api.telegram.org/bot<YOUR_BOT_TOKEN>/getUpdates` and find
+   the group's `chat.id` (usually a negative number beginning with `-100`).
+   If updates are empty, send a command addressed to the bot in the group or
+   review the bot's privacy-mode settings with BotFather. Do not share the URL:
+   it contains your bot token.
+4. **Install dependencies and configure the environment.**
+
+   ```bash
+   npm install
+   cp .env.example .env
+   ```
+
+   Edit `.env` and set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Configure
+   optional values as needed; see the table below.
+
+5. **Start the forwarder.**
+
+   ```bash
+   npm start
+   ```
+
+6. **Link WhatsApp.** When the QR appears, open WhatsApp on your phone and go
+   to **Settings → Linked Devices → Link a device**, then scan it. The linked
+   session is stored in `auth_info/`; keep that directory private and backed
+   up only as securely as your account credentials.
+
+Stop with Ctrl+C. The process finishes queued work, saves its sent-file log,
+and closes the WhatsApp connection. `auth_info/`, `.env`, logs, and
+`sent_pdfs.json` are excluded from Git.
+
+## Environment variables
+
+| Variable                     | Required | Default         | Description                                               |
+| ---------------------------- | -------- | --------------- | --------------------------------------------------------- |
+| `TELEGRAM_BOT_TOKEN`         | Yes      | —               | Bot token from BotFather. Treat it as a password.         |
+| `TELEGRAM_CHAT_ID`           | Yes      | —               | Numeric group chat ID or public `@username`.              |
+| `TELEGRAM_MESSAGE_THREAD_ID` | No       | —               | Positive forum topic ID for forum groups.                 |
+| `TIMEZONE`                   | No       | System timezone | IANA timezone used in captions, for example `Asia/Dhaka`. |
+| `SEND_DELAY_MS`              | No       | `1500`          | Non-negative delay between successful uploads.            |
+| `LOG_LEVEL`                  | No       | `info`          | One of `debug`, `info`, `warn`, or `error`.               |
+
+## Caption example
+
+```text
+📍 From: Example project group
+👤 Sent by: Alex (+15551234567)
+🕒 Date & time: 02 Dec 2026, 10:06:56 am
+📄 File: meeting-notes.pdf
 ```
 
-### 1. Create a Telegram bot
-1. Message [@BotFather](https://t.me/BotFather) → `/newbot` → follow the prompts.
-2. Copy the token it gives you into `.env` as `TELEGRAM_BOT_TOKEN`.
-3. Add the bot to your target Telegram group, and make it an admin (or at
-   least give it permission to send messages/files).
+Telegram captions are limited to 1024 characters; long values are shortened to
+fit.
 
-### 2. Find your Telegram chat ID
-1. Send any message in the group.
-2. Visit `https://api.telegram.org/bot<YOUR_TOKEN>/getUpdates` in a browser.
-3. Look for `"chat":{"id":-100xxxxxxxxxx, ...}` — that number (it's negative
-   for groups) goes in `.env` as `TELEGRAM_CHAT_ID`.
+## Troubleshooting
 
-### 3. Run it
+- **QR code is not showing:** Confirm the terminal supports text output, check
+  that the process is still running, and set `LOG_LEVEL=debug` for additional
+  diagnostics. If the account is already linked, QR output may not be needed.
+- **The bot is not posting:** Verify `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`,
+  confirm the bot is in the destination group, and grant permission to send
+  documents. For 400/401/403 responses, the log includes the likely issue.
+- **429 errors:** Telegram may throttle uploads. The tool waits for Telegram's
+  `retry_after` value before retrying. Reduce upload volume or increase
+  `SEND_DELAY_MS` if rate limits continue.
+- **WhatsApp logged out:** Delete `auth_info/` only if you intend to unlink the
+  saved session, then restart and scan a new QR code. Never publish or send
+  `auth_info/` to anyone.
+- **A PDF is missing:** Check whether the linked device received the message in
+  history sync, whether the document is over Telegram's 50 MB limit, and the
+  process logs. Telegram API failures are reported but are not automatically
+  retried indefinitely except for rate limits.
+
+## Limitations
+
+WhatsApp controls how much chat history a newly linked device receives, so a
+full account archive is **not guaranteed**. Older messages or files that are
+not sent in history sync cannot be discovered by this tool. New PDFs delivered
+to the linked device while the forwarder is running are handled independently
+of the initial history sync, provided the WhatsApp connection and Telegram API
+remain available. Documents over Telegram's 50 MB limit are skipped and
+recorded locally.
+
+This tool forwards documents only; it does not archive all message content,
+route different WhatsApp chats to different Telegram destinations, or recover
+media unavailable from WhatsApp. The local sent-file log is capped at 10,000
+message keys, so very old entries may eventually be eligible for processing
+again if they reappear.
+
+## Development
+
 ```bash
-npm start
+npm ci
+npm run lint
+npm run check
+npm run format
 ```
-A QR code prints in the terminal. On your phone: **WhatsApp → Settings →
-Linked Devices → Link a device**, then scan it. The session is saved in
-`auth_info/`, so you won't need to re-scan on later runs unless you log out
-or delete that folder.
 
-## What it actually does
-
-- On first connect, it asks WhatsApp for a history sync and scans whatever
-  batch of past messages WhatsApp sends over, pulling out any PDF documents
-  and uploading them to your Telegram group.
-- After that, it stays running and forwards new PDFs as they arrive in real
-  time.
-- It keeps a local log (`sent_pdfs.json`) of message IDs already forwarded,
-  so restarting the script won't re-send duplicates.
-
-## Important limitation — please read
-
-**This cannot guarantee "every PDF ever sent on the account."** WhatsApp's
-multi-device protocol (which Baileys uses) controls how much chat history it
-releases to a newly linked device — this script has no way to request more
-than WhatsApp/your phone is willing to give. In practice that's typically
-recent history (often the last several weeks to a few months, depending on
-your phone and WhatsApp version), not a full account archive. Older PDFs
-outside that window simply never show up in the sync event, so there's
-nothing for the script to find.
-
-What this *does* reliably cover:
-- Whatever WhatsApp includes in the initial history sync.
-- Every PDF sent/received from the moment it's running onward — this part is
-  complete, not best-effort.
-
-If you need older documents too, the only way is to open them manually on a
-phone where they still exist and re-share them.
-
-## Other things worth knowing
-
-- **Unofficial API risk**: Baileys reverse-engineers WhatsApp's protocol.
-  Accounts that automate heavily can get flagged or banned — same risk your
-  existing Baileys bot already carries. Keep this on a number you're okay
-  taking that risk with.
-- **Running it long-term**: this is built for "leave a terminal open on your
-  PC." If you later want it always-on (like your Render-hosted bot), the
-  `auth_info/` folder needs to live on persistent storage — Render's free
-  tier wipes ephemeral disk on restarts/spin-down.
-- **Group vs. groups**: as written it forwards to a single Telegram chat ID.
-  If you want per-WhatsApp-chat routing to different Telegram destinations,
-  that's a small extension to `handleMessage()` in `index.js`.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines and
+[SECURITY.md](SECURITY.md) for private vulnerability reporting.
