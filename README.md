@@ -126,9 +126,10 @@ fit.
   saved session, then restart and scan a new QR code. Never publish or send
   `auth_info/` to anyone.
 - **WhatsApp connection closes with 405 or 428:** The app fetches the current
-  WhatsApp Web version at startup. If 428 persists while linking a new device,
-  WhatsApp is temporarily blocking new pairings; stop the app, wait 15-30
-  minutes, then start it and scan once. Repeated retries can extend the block.
+  WhatsApp Web version at startup. It also uses the Ubuntu Chrome profile: the
+  macOS Desktop profile combined with full history sync makes WhatsApp close
+  new pairings with 428. If 428 persists on a new pairing, delete `auth_info/`
+  and restart; if it still fails, update Baileys.
 - **A PDF is missing:** Check whether the linked device received the message in
   history sync, whether the document is over Telegram's 50 MB limit, and the
   process logs. Telegram API failures are reported but are not automatically

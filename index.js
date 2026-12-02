@@ -512,7 +512,9 @@ async function runConnections() {
       auth: state,
       logger,
       printQRInTerminal: false,
-      browser: Browsers.macOS('Desktop'),
+      // macOS Desktop + syncFullHistory advertises DARWIN, which WhatsApp
+      // terminates with 428; Ubuntu Chrome advertises WEB_BROWSER.
+      browser: Browsers.ubuntu('Chrome'),
       version,
       syncFullHistory: true
     });
@@ -556,7 +558,7 @@ async function runConnections() {
         } else if (statusCode === 428 && !state.creds.registered) {
           pairingBlocked = true;
           log.warn(
-            'WhatsApp is refusing a new device pairing (428). This is usually a temporary block that clears in 15-30 minutes; reconnects are being slowed down so it can clear.'
+            'WhatsApp closed the new-device pairing (428). Retrying with a longer delay; if this persists, delete auth_info/ and restart.'
           );
         }
         finishConnection(loggedOut);
