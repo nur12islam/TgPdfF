@@ -47,6 +47,7 @@ from being processed again.
 
    If you downloaded a ZIP instead, extract it and use `cd` to enter the
    extracted project folder.
+
 2. **Create a Telegram bot.** In Telegram, message
    [@BotFather](https://t.me/BotFather), send `/newbot`, and follow the prompts.
    Keep the token private.
@@ -124,6 +125,10 @@ fit.
 - **WhatsApp logged out:** Delete `auth_info/` only if you intend to unlink the
   saved session, then restart and scan a new QR code. Never publish or send
   `auth_info/` to anyone.
+- **WhatsApp connection closes with 405 or 428:** The app fetches the current
+  WhatsApp Web version at startup. If 428 persists while linking a new device,
+  WhatsApp is temporarily blocking new pairings; stop the app, wait 15-30
+  minutes, then start it and scan once. Repeated retries can extend the block.
 - **A PDF is missing:** Check whether the linked device received the message in
   history sync, whether the document is over Telegram's 50 MB limit, and the
   process logs. Telegram API failures are reported but are not automatically

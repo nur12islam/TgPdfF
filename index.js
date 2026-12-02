@@ -2,6 +2,8 @@ import makeWASocket, {
   useMultiFileAuthState,
   DisconnectReason,
   downloadMediaMessage,
+  fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   Browsers
 } from '@whiskeysockets/baileys';
 import qrcode from 'qrcode-terminal';
@@ -17,6 +19,10 @@ const MAX_SENT_IDS = 10_000;
 const GROUP_CACHE_TTL_MS = 15 * 60 * 1000;
 const FAILED_GROUP_CACHE_TTL_MS = 30 * 1000;
 const MAX_RECONNECT_DELAY_MS = 60_000;
+const PAIRING_RETRY_BASE_MS = 60_000;
+const MAX_PAIRING_RETRY_DELAY_MS = 15 * 60 * 1000;
+const VERSION_FETCH_TIMEOUT_MS = 10_000;
+const FALLBACK_WA_VERSION = [2, 3000, 1056491763];
 const LOG_LEVELS = ['debug', 'info', 'warn', 'error'];
 
 function requiredEnv(name) {
@@ -439,6 +445,7 @@ let activeSocket;
 let finishConnection;
 let cancelReconnectDelay;
 let connectionLoop;
+let lastGoodWaVersion;
 
 function waitBeforeReconnect(ms) {
   return new Promise((resolve) => {
@@ -454,21 +461,65 @@ function waitBeforeReconnect(ms) {
   });
 }
 
+async function resolveWaVersion() {
+  const sources = [
+    ['WhatsApp', fetchLatestWaWebVersion],
+    ['Baileys', fetchLatestBaileysVersion]
+  ];
+  for (const [name, fetchVersion] of sources) {
+    try {
+      const { version, isLatest, error } = await fetchVersion({
+        timeout: VERSION_FETCH_TIMEOUT_MS
+      });
+      if (isLatest) {
+        lastGoodWaVersion = version;
+        return version;
+      }
+      log.warn(
+        `Could not fetch the latest WhatsApp Web version from ${name}: ${error?.message || 'unknown error'}`
+      );
+    } catch (error) {
+      log.warn(
+        `Could not fetch the latest WhatsApp Web version from ${name}: ${error.message}`
+      );
+    }
+  }
+  if (lastGoodWaVersion) {
+    log.warn(
+      `Using last known good WhatsApp Web version ${lastGoodWaVersion.join('.')}.`
+    );
+    return lastGoodWaVersion;
+  }
+  log.warn(
+    `Using fallback WhatsApp Web version ${FALLBACK_WA_VERSION.join('.')}; if the connection still fails, update FALLBACK_WA_VERSION.`
+  );
+  return FALLBACK_WA_VERSION;
+}
+
 async function runConnections() {
   let reconnectAttempt = 0;
+  let version;
 
   while (!shuttingDown) {
+    if (!version || reconnectAttempt === 0) {
+      version = await resolveWaVersion();
+      log.info(`Using WhatsApp Web version ${version.join('.')}.`);
+      if (shuttingDown) break;
+    }
+
     const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
     const socket = makeWASocket({
       auth: state,
       logger,
       printQRInTerminal: false,
       browser: Browsers.macOS('Desktop'),
+      version,
       syncFullHistory: true
     });
     activeSocket = socket;
 
     let connectedAt;
+    let pairingBlocked = false;
     let finished = false;
     const closed = new Promise((resolve) => {
       finishConnection = (loggedOut = false) => {
@@ -492,11 +543,22 @@ async function runConnections() {
       } else if (connection === 'close') {
         const statusCode = new Boom(lastDisconnect?.error)?.output?.statusCode;
         const loggedOut = statusCode === DisconnectReason.loggedOut;
+        const reason = lastDisconnect?.error?.message;
         log.warn(
           loggedOut
             ? 'WhatsApp logged out. Delete auth_info/ and restart to link again.'
-            : `WhatsApp connection closed${statusCode ? ` (status ${statusCode})` : ''}.`
+            : `WhatsApp connection closed${statusCode ? ` (status ${statusCode})` : ''}${reason ? `: ${reason}` : ''}.`
         );
+        if (statusCode === 405) {
+          log.warn(
+            'WhatsApp rejected the client version (405). Restart the app so it can fetch the latest WhatsApp Web version.'
+          );
+        } else if (statusCode === 428 && !state.creds.registered) {
+          pairingBlocked = true;
+          log.warn(
+            'WhatsApp is refusing a new device pairing (428). This is usually a temporary block that clears in 15-30 minutes; reconnects are being slowed down so it can clear.'
+          );
+        }
         finishConnection(loggedOut);
       }
     };
@@ -527,10 +589,11 @@ async function runConnections() {
 
     if (shuttingDown || loggedOut) break;
     if (connectedAt && Date.now() - connectedAt > 30_000) reconnectAttempt = 0;
-    const delay = Math.min(
-      1000 * 2 ** reconnectAttempt,
-      MAX_RECONNECT_DELAY_MS
-    );
+    const baseDelay = pairingBlocked ? PAIRING_RETRY_BASE_MS : 1000;
+    const maxDelay = pairingBlocked
+      ? MAX_PAIRING_RETRY_DELAY_MS
+      : MAX_RECONNECT_DELAY_MS;
+    const delay = Math.min(baseDelay * 2 ** reconnectAttempt, maxDelay);
     reconnectAttempt = Math.min(reconnectAttempt + 1, 6);
     log.info(`Reconnecting to WhatsApp in ${delay} ms.`);
     await waitBeforeReconnect(delay);
