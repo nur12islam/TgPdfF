@@ -30,48 +30,62 @@ from being processed again.
 
 ## Prerequisites
 
-- Node.js 18 or later and npm.
+- Node.js 20 or later and npm.
 - A phone/account you are authorized to link to WhatsApp.
 - A Telegram bot and a destination group where the bot can send documents.
 - A terminal that can display a QR code.
 
 ## Setup
 
-1. **Create a Telegram bot.** In Telegram, message
+1. **Open the project in your terminal.** Clone the repository and enter its
+   directory:
+
+   ```bash
+   git clone https://github.com/nur12islam/TgPdfF.git
+   cd TgPdfF
+   ```
+
+   If you downloaded a ZIP instead, extract it and use `cd` to enter the
+   extracted project folder.
+2. **Create a Telegram bot.** In Telegram, message
    [@BotFather](https://t.me/BotFather), send `/newbot`, and follow the prompts.
    Keep the token private.
-2. **Add the bot to your Telegram group.** Give it permission to send messages
+3. **Add the bot to your Telegram group.** Give it permission to send messages
    and documents. For a forum topic, create the topic and note its topic ID.
-3. **Find the group chat ID.** Send a message in the group after adding the
+4. **Find the group chat ID.** Send a message in the group after adding the
    bot. Open `https://api.telegram.org/bot<YOUR_BOT_TOKEN>/getUpdates` and find
    the group's `chat.id` (usually a negative number beginning with `-100`).
    If updates are empty, send a command addressed to the bot in the group or
    review the bot's privacy-mode settings with BotFather. Do not share the URL:
    it contains your bot token.
-4. **Install dependencies and configure the environment.**
+5. **Install dependencies and configure the environment** from the project
+   directory:
 
    ```bash
-   npm install
+   npm ci
    cp .env.example .env
    ```
 
-   Edit `.env` and set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Configure
-   optional values as needed; see the table below.
+   Open `.env` in a text editor and set `TELEGRAM_BOT_TOKEN` and
+   `TELEGRAM_CHAT_ID`. Configure optional values as needed; see the table
+   below.
 
-5. **Start the forwarder.**
+6. **Start the forwarder** in the terminal:
 
    ```bash
    npm start
    ```
 
-6. **Link WhatsApp.** When the QR appears, open WhatsApp on your phone and go
+7. **Link WhatsApp.** When the QR appears in the terminal, open WhatsApp on
+   your phone and go
    to **Settings → Linked Devices → Link a device**, then scan it. The linked
    session is stored in `auth_info/`; keep that directory private and backed
    up only as securely as your account credentials.
 
-Stop with Ctrl+C. The process finishes queued work, saves its sent-file log,
-and closes the WhatsApp connection. `auth_info/`, `.env`, logs, and
-`sent_pdfs.json` are excluded from Git.
+Keep the terminal open while the forwarder is running. Stop it with Ctrl+C; it
+finishes queued work, saves its sent-file log, and closes the WhatsApp
+connection. `auth_info/`, `.env`, logs, and `sent_pdfs.json` are excluded from
+Git.
 
 ## Environment variables
 
